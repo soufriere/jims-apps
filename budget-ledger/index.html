@@ -401,11 +401,13 @@ main{padding-bottom:calc(var(--dockh,0px) + 24px)}
 #v-fixed #fxList{margin-top:12px;border-radius:14px;overflow:hidden}
 #v-fixed .fxr{border-bottom:0}
 /* top donut: tap a slice to add to it */
-.ctx .pie{display:grid;grid-template-columns:minmax(150px,200px) minmax(0,1fr);gap:14px;align-items:center;margin:0 0 4px}
-@media (max-width:360px){.ctx .pie{grid-template-columns:1fr}}
+.ctx .pie{max-width:280px;margin:0 auto 4px}
+
 .ctx .pie svg{width:100%;height:auto;display:block;overflow:visible}
-.ctx .pie path{cursor:pointer;transition:transform .15s;transform-origin:100px 100px}
-.ctx .pie path:hover,.ctx .pie path:focus-visible{transform:scale(1.04);outline:none}
+.ctx .pie g{cursor:pointer;transition:transform .15s;transform-origin:100px 100px}
+.ctx .pie g:hover,.ctx .pie g:focus-visible{transform:scale(1.035);outline:none}
+.ctx .pie .sn{font:600 8.5px var(--body);text-anchor:middle;pointer-events:none}
+.ctx .pie .sv{font:700 9.5px var(--body);text-anchor:middle;font-variant-numeric:tabular-nums;pointer-events:none}
 .ctx .pie .ct{fill:var(--ink);font:800 21px var(--disp);text-anchor:middle;font-variant-numeric:tabular-nums}
 .ctx .pie .cs{fill:var(--mut);font:600 10.5px var(--body);text-anchor:middle}
 .ctx .pie .cw{fill:var(--warn)}
@@ -1597,37 +1599,38 @@ renderCtx=function(){
   /* donut of this month's budget: Fixed · Everyday (spent by category + what is left) · Specials · Saved */
   const pieOn=UI.top!=='bars';let pieH='';
   if(pieOn){
-    const cs={};for(const e of dd){const c=catOf(e);cs[c]=(cs[c]||0)+e.amt;}
-    const catS=CATS.filter(c=>(cs[c.id]||0)>0.5).map(c=>({k:'c:'+c.id,n:c.n,a:cs[c.id],c:c.c,sub:true}));
-    const left=Math.max(0,plan.ev-act.ev);
-    const sl=[...(fxAll>0?[{k:'fixed',n:'Fixed',a:fxAll,c:'var(--c-fix)'}]:[]),...catS,...(left>0?[{k:'left',n:'Everyday left',a:left,c:'var(--c-ev-empty)',sub:true}]:[]),
-      ...(v.sp>0?[{k:'sp',n:'Specials',a:v.sp,c:'var(--c-sp)'}]:[])];
-    const T=sl.reduce((t,s)=>t+s.a,0)||1,R=86,r=52,gap=sl.length>1?.012:0;let a0=-Math.PI/2;
+    /* the same six segments as the Spent and Saved bars */
+    const sl=[...(fxAll>0?[{k:'fixed',n:'Fixed',a:fxAll,c:'var(--c-fix)',ink:'var(--c-fix-ink)'}]:[]),...(v.ev>0?[{k:'ev',n:'Everyday',a:v.ev,c:ov('ev')?'var(--c-over)':'var(--c-ev)',ink:'#fff',lbl:fmt0(act.ev),of:'of '+fmt0(plan.ev)}]:[]),
+      ...(v.sp>0?[{k:'sp',n:'Specials',a:v.sp,c:'var(--c-sp)',ink:'var(--c-sp-ink)'}]:[]),...(v.fs>0?[{k:'saved',n:'Forced',a:v.fs,c:'var(--c-fs)',ink:'#fff',sv:1}]:[]),
+      ...(free>0?[{k:'saved',n:'Free',a:free,c:'var(--c-free)',ink:'var(--c-free-ink)',sv:1}]:[]),...(pg>0?[{k:'saved',n:'Growth',a:pg,c:'var(--c-pg)',ink:'#0E2A1B',sv:1}]:[])];
+    const T=sl.reduce((t,s)=>t+s.a,0)||1,R=98,r=50,gap=sl.length>1?.012:0;let a0=-Math.PI/2;
     const pt=(rad,an)=>`${(100+rad*Math.cos(an)).toFixed(2)} ${(100+rad*Math.sin(an)).toFixed(2)}`;
     const paths=sl.map(s=>{const da=s.a/T*2*Math.PI,a1=a0+da,g=Math.min(gap,da/3),x=a0+g,y=a1-g,big=y-x>Math.PI?1:0;a0=a1;
       const d=da>=2*Math.PI-1e-6?`M${pt(R,-Math.PI/2)}A${R} ${R} 0 1 1 ${pt(R,Math.PI*1.5-1e-4)}L${pt(r,Math.PI*1.5-1e-4)}A${r} ${r} 0 1 0 ${pt(r,-Math.PI/2)}Z`
         :`M${pt(R,x)}A${R} ${R} 0 ${big} 1 ${pt(R,y)}L${pt(r,y)}A${r} ${r} 0 ${big} 0 ${pt(r,x)}Z`;
-      return `<path d="${d}" fill="${s.c}" data-pie="${s.k}" tabindex="0" role="button" aria-label="${s.n} ${fmt0(s.a)}: add"><title>${s.n} ${fmt0(s.a)}</title></path>`;}).join('');
+      const m=(x+y)/2,[lx,ly]=pt((R+r)/2,m).split(' '),f=da/(2*Math.PI),amt=s.lbl||fmt0(s.a);
+      const lab=f<.035?'':f<.09?`<text class="sv" x="${lx}" y="${+ly+3.5}" fill="${s.ink}">${fmt0(s.a)}</text>`
+        :`<text class="sn" x="${lx}" y="${+ly-(s.of?6:2)}" fill="${s.ink}">${s.n}</text><text class="sv" x="${lx}" y="${+ly+(s.of?5:9)}" fill="${s.ink}">${amt}</text>${s.of?`<text class="sn" x="${lx}" y="${+ly+15}" fill="${s.ink}" opacity=".85">${s.of}</text>`:''}`;
+      return `<g data-pie="${s.k}" tabindex="0" role="button" aria-label="${s.n} ${amt}${s.of?' '+s.of:''}${s.k==='ev'||s.k==='sp'?': add':''}"><title>${s.n} ${amt}</title><path d="${d}" fill="${s.c}"></path>${lab}</g>`;}).join('');
     const lft=plan.ev-act.ev;
     pieH=`<div class="pie"><svg viewBox="0 0 200 200" role="group" aria-label="This month's budget. Tap a slice to add to it.">${paths}
-      <text class="ct${lft<0?' cw':''}" x="100" y="100">${fmt0(Math.abs(lft))}</text><text class="cs" x="100" y="118">${lft<0?'Everyday over':'Everyday left'}</text><text class="cs" x="100" y="132">of ${fmt0(plan.ev)}</text></svg>
-      <div class="plg">${sl.map(s=>`<button data-pie="${s.k}"${s.sub?' class="sub"':''}><i style="background:${s.c}"></i><span>${s.n}</span><b>${fmt0(s.a)}</b></button>`).join('')}${saved>0?`<button data-pie="saved" style="margin-top:4px;border-top:1px solid var(--line);border-radius:0 0 8px 8px"><i style="background:var(--c-free)"></i><span>Saved · ${pct(saved)}%</span><b>${fmt0(saved)}</b></button>`:''}</div></div>`;
+      <text class="ct${lft<0?' cw':''}" x="100" y="100">${fmt0(Math.abs(lft))}</text><text class="cs" x="100" y="118">${lft<0?'Everyday over':'Everyday left'}</text><text class="cs" x="100" y="132">of ${fmt0(plan.ev)}</text></svg></div>`;
   }
   el.innerHTML=`<button class="inrow" id="toEarn"><span>In <b class="num">${fmt0(B.inc)}</b>${pg>0?` + growth <b class="num">${fmt0(pg)}</b>`:''}<small>${B.yr} tax${B.pf?' · incl. portfolio draw':''}${fin}</small></span><span class="go">Earn ›</span></button>
    ${pieOn?pieH:`<div class="srow"><span class="sl"><b>Spent</b><span><b class="num">${fmt0(spent)}</b> · ${pct(spent)}%</span></span>${bar(sp)}</div>
    <div class="srow"><span class="sl"><b>Saved</b><span><b class="num">${fmt0(saved)}</b> · ${pct(saved)}%</span></span>${saved>0?bar(sv):''}</div>`}
-   <span class="ccap" style="display:block">${short}${evTxt}${spTxt}${evBasis()}Everyday: green = groceries & health ${fmt0(act.gr)}, pink = lifestyle ${fmt0(act.ls)}. Shaded end of Fixed = ${fmt0(luxFx)} luxuries${B.move&&B.housing>0?` + ${fmt0(B.housing)} rent premium (rent ${fmt0(B.rentOut)} − own flat ${fmt0(B.rentIn)} after tax)`:''}.${pieOn?' Tap a slice to add to it.':' Both bars on one scale.'} <u data-top style="cursor:pointer">${pieOn?'Show bars':'Show pie'}</u></span>`;
+   <span class="ccap" style="display:block">${short}${evTxt}${spTxt}${evBasis()}${pieOn?'':`Everyday: green = groceries & health ${fmt0(act.gr)}, pink = lifestyle ${fmt0(act.ls)}. Shaded end of Fixed = ${fmt0(luxFx)} luxuries${B.move&&B.housing>0?` + ${fmt0(B.housing)} rent premium (rent ${fmt0(B.rentOut)} − own flat ${fmt0(B.rentIn)} after tax)`:''}.`}${pieOn?'Tap Everyday or Specials to add to it.':' Both bars on one scale.'} <u data-top style="cursor:pointer">${pieOn?'Show bars':'Show pie'}</u></span>`;
   el.querySelectorAll('.cbar i').forEach(i=>{if(i.scrollWidth>i.clientWidth)i.classList.add('tight');if(i.scrollWidth>i.clientWidth)i.classList.add('tiny');});
 };
 q('#ctx').addEventListener('click',ev=>{
   if(ev.target.closest('[data-top]')){UI.top=UI.top==='bars'?'pie':'bars';saveUI();renderCtx();return;}
   const s=ev.target.closest('[data-pie]');if(s)pieTap(s.dataset.pie);});
-q('#ctx').addEventListener('keydown',ev=>{const s=ev.target.closest('path[data-pie]');if(s&&(ev.key==='Enter'||ev.key===' ')){ev.preventDefault();pieTap(s.dataset.pie);}});
+q('#ctx').addEventListener('keydown',ev=>{const s=ev.target.closest('g[data-pie]');if(s&&(ev.key==='Enter'||ev.key===' ')){ev.preventDefault();pieTap(s.dataset.pie);}});
 let qd={L:'d',cat:null,neg:false};
 function pieTap(k){
   if(k==='fixed')return setView('fixed');
   if(k==='saved')return setView('plan');
-  qd={L:k==='sp'?'b':'d',cat:k.startsWith('c:')?k.slice(2):null,neg:false};
+  qd={L:k==='sp'?'b':'d',cat:null,neg:false};
   const isD=qd.L==='d',c=qd.cat&&CAT[qd.cat];
   q('#qT').textContent=isD?(c?'Add to '+c.n:'Add everyday spending'):'Add a special';
   q('#qH').textContent=isD?(c?'':'Pick a category.'):'One-off costs: travel, tickets, big buys.';
