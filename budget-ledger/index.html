@@ -400,6 +400,29 @@ main{padding-bottom:calc(var(--dockh,0px) + 24px)}
 #v-fixed .fxr .ok{grid-column:1/-1;height:38px;border-radius:9px;background:var(--ink);color:var(--bg);font-weight:600;padding:0 12px}
 #v-fixed #fxList{margin-top:12px;border-radius:14px;overflow:hidden}
 #v-fixed .fxr{border-bottom:0}
+/* top donut: tap a slice to add to it */
+.ctx .pie{display:grid;grid-template-columns:minmax(150px,200px) minmax(0,1fr);gap:14px;align-items:center;margin:0 0 4px}
+@media (max-width:360px){.ctx .pie{grid-template-columns:1fr}}
+.ctx .pie svg{width:100%;height:auto;display:block;overflow:visible}
+.ctx .pie path{cursor:pointer;transition:transform .15s;transform-origin:100px 100px}
+.ctx .pie path:hover,.ctx .pie path:focus-visible{transform:scale(1.04);outline:none}
+.ctx .pie .ct{fill:var(--ink);font:800 21px var(--disp);text-anchor:middle;font-variant-numeric:tabular-nums}
+.ctx .pie .cs{fill:var(--mut);font:600 10.5px var(--body);text-anchor:middle}
+.ctx .pie .cw{fill:var(--warn)}
+.ctx .plg{display:grid;gap:2px;min-width:0}
+.ctx .plg button{display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:7px;align-items:center;padding:4px 6px;border-radius:8px;text-align:left;font-size:13px}
+.ctx .plg button:hover{background:var(--surf)}
+.ctx .plg i{width:10px;height:10px;border-radius:3px}
+.ctx .plg span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ctx .plg b{font-variant-numeric:tabular-nums;font-weight:700}
+.ctx .plg .sub{padding-left:14px;font-size:12.5px;color:var(--mut)}
+.ctx .plg .sub b{color:var(--ink);font-weight:600}
+#qdlg .qa{display:flex;align-items:center;gap:6px;height:52px;border:1px solid var(--line);border-radius:12px;background:var(--bg);padding:0 12px;margin-top:6px;font:800 26px var(--disp)}
+#qdlg .qa input::-webkit-inner-spin-button,#qdlg .qa input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+#qdlg .qa input{-moz-appearance:textfield;border:0;background:none;height:auto;margin:0;padding:0;font:800 26px var(--disp);outline:none;font-variant-numeric:tabular-nums}
+#qdlg .qcats{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#qdlg .qcats button{padding:6px 10px;border-radius:999px;background:var(--key);font-size:13px;font-weight:600;border:2px solid transparent}
+#qdlg .qcats button.on{border-color:var(--cc);background:color-mix(in srgb,var(--cc) 16%,var(--key))}
 </style>
 </head>
 <body>
@@ -591,6 +614,16 @@ main{padding-bottom:calc(var(--dockh,0px) + 24px)}
   <p class="hint" id="xInfo" style="margin:0 0 4px"></p>
   <label>Amount (€)<input id="xA" type="number" inputmode="decimal" step="1" min="1"></label>
   <div class="btns"><span></span><span><button class="btn" id="xX">Cancel</button> <button class="btn pri" id="xGo">Move</button></span></div>
+</dialog>
+
+<dialog id="qdlg">
+  <h2 id="qT">Add</h2>
+  <p class="hint" id="qH" style="margin:0"></p>
+  <label class="qa">€<input id="qA" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0" aria-label="Amount"></label>
+  <div class="qcats" id="qC"></div>
+  <label>Note<input id="qN" autocomplete="off" enterkeyhint="done"></label>
+  <label>Date<input id="qD" type="date"></label>
+  <div class="btns"><button class="btn" id="qRef" aria-pressed="false">Refund</button><span><button class="btn" id="qX">Cancel</button> <button class="btn pri" id="qS">Add</button></span></div>
 </dialog>
 
 <dialog id="dlg">
@@ -1092,7 +1125,7 @@ function applyMin(){$('#dock').classList.toggle('min',UI.min);$('#coll').textCon
 
 document.addEventListener('keydown',ev=>{
   if(ev.metaKey||ev.ctrlKey||ev.altKey)return;
-  if(ev.target.matches('input,textarea,select')||$('#dlg').open||$('#xdlg').open||view!=='month')return;
+  if(ev.target.matches('input,textarea,select')||$('#dlg').open||$('#qdlg').open||$('#xdlg').open||view!=='month')return;
   const k=ev.key;
   if(/^[0-9]$/.test(k))press(k);
   else if(k==='.'||k===',')press('.');
@@ -1561,12 +1594,64 @@ renderCtx=function(){
   const spTxt=ov('sp')?`Specials <span class="w">${fmt0(act.sp-plan.sp)} over plan</span>. `:'';
   const short=free<0?`<span class="w">Short ${fmt0(-free)} a month</span>. `:'';
   const FN=window.FIN,fin=FN&&Math.abs(FN.takehome-B.inc)>=50?` · Earn forecast <b class="num">${fmt0(FN.takehome)}</b>`:'';
+  /* donut of this month's budget: Fixed · Everyday (spent by category + what is left) · Specials · Saved */
+  const pieOn=UI.top!=='bars';let pieH='';
+  if(pieOn){
+    const cs={};for(const e of dd){const c=catOf(e);cs[c]=(cs[c]||0)+e.amt;}
+    const catS=CATS.filter(c=>(cs[c.id]||0)>0.5).map(c=>({k:'c:'+c.id,n:c.n,a:cs[c.id],c:c.c,sub:true}));
+    const left=Math.max(0,plan.ev-act.ev);
+    const sl=[...(fxAll>0?[{k:'fixed',n:'Fixed',a:fxAll,c:'var(--c-fix)'}]:[]),...catS,...(left>0?[{k:'left',n:'Everyday left',a:left,c:'var(--c-ev-empty)',sub:true}]:[]),
+      ...(v.sp>0?[{k:'sp',n:'Specials',a:v.sp,c:'var(--c-sp)'}]:[])];
+    const T=sl.reduce((t,s)=>t+s.a,0)||1,R=86,r=52,gap=sl.length>1?.012:0;let a0=-Math.PI/2;
+    const pt=(rad,an)=>`${(100+rad*Math.cos(an)).toFixed(2)} ${(100+rad*Math.sin(an)).toFixed(2)}`;
+    const paths=sl.map(s=>{const da=s.a/T*2*Math.PI,a1=a0+da,g=Math.min(gap,da/3),x=a0+g,y=a1-g,big=y-x>Math.PI?1:0;a0=a1;
+      const d=da>=2*Math.PI-1e-6?`M${pt(R,-Math.PI/2)}A${R} ${R} 0 1 1 ${pt(R,Math.PI*1.5-1e-4)}L${pt(r,Math.PI*1.5-1e-4)}A${r} ${r} 0 1 0 ${pt(r,-Math.PI/2)}Z`
+        :`M${pt(R,x)}A${R} ${R} 0 ${big} 1 ${pt(R,y)}L${pt(r,y)}A${r} ${r} 0 ${big} 0 ${pt(r,x)}Z`;
+      return `<path d="${d}" fill="${s.c}" data-pie="${s.k}" tabindex="0" role="button" aria-label="${s.n} ${fmt0(s.a)}: add"><title>${s.n} ${fmt0(s.a)}</title></path>`;}).join('');
+    const lft=plan.ev-act.ev;
+    pieH=`<div class="pie"><svg viewBox="0 0 200 200" role="group" aria-label="This month's budget. Tap a slice to add to it.">${paths}
+      <text class="ct${lft<0?' cw':''}" x="100" y="100">${fmt0(Math.abs(lft))}</text><text class="cs" x="100" y="118">${lft<0?'Everyday over':'Everyday left'}</text><text class="cs" x="100" y="132">of ${fmt0(plan.ev)}</text></svg>
+      <div class="plg">${sl.map(s=>`<button data-pie="${s.k}"${s.sub?' class="sub"':''}><i style="background:${s.c}"></i><span>${s.n}</span><b>${fmt0(s.a)}</b></button>`).join('')}${saved>0?`<button data-pie="saved" style="margin-top:4px;border-top:1px solid var(--line);border-radius:0 0 8px 8px"><i style="background:var(--c-free)"></i><span>Saved · ${pct(saved)}%</span><b>${fmt0(saved)}</b></button>`:''}</div></div>`;
+  }
   el.innerHTML=`<button class="inrow" id="toEarn"><span>In <b class="num">${fmt0(B.inc)}</b>${pg>0?` + growth <b class="num">${fmt0(pg)}</b>`:''}<small>${B.yr} tax${B.pf?' · incl. portfolio draw':''}${fin}</small></span><span class="go">Earn ›</span></button>
-   <div class="srow"><span class="sl"><b>Spent</b><span><b class="num">${fmt0(spent)}</b> · ${pct(spent)}%</span></span>${bar(sp)}</div>
-   <div class="srow"><span class="sl"><b>Saved</b><span><b class="num">${fmt0(saved)}</b> · ${pct(saved)}%</span></span>${saved>0?bar(sv):''}</div>
-   <span class="ccap" style="display:block">${short}${evTxt}${spTxt}${evBasis()}Everyday: green = groceries & health ${fmt0(act.gr)}, pink = lifestyle ${fmt0(act.ls)}. Shaded end of Fixed = ${fmt0(luxFx)} luxuries${B.move&&B.housing>0?` + ${fmt0(B.housing)} rent premium (rent ${fmt0(B.rentOut)} − own flat ${fmt0(B.rentIn)} after tax)`:''}. Both bars on one scale.</span>`;
+   ${pieOn?pieH:`<div class="srow"><span class="sl"><b>Spent</b><span><b class="num">${fmt0(spent)}</b> · ${pct(spent)}%</span></span>${bar(sp)}</div>
+   <div class="srow"><span class="sl"><b>Saved</b><span><b class="num">${fmt0(saved)}</b> · ${pct(saved)}%</span></span>${saved>0?bar(sv):''}</div>`}
+   <span class="ccap" style="display:block">${short}${evTxt}${spTxt}${evBasis()}Everyday: green = groceries & health ${fmt0(act.gr)}, pink = lifestyle ${fmt0(act.ls)}. Shaded end of Fixed = ${fmt0(luxFx)} luxuries${B.move&&B.housing>0?` + ${fmt0(B.housing)} rent premium (rent ${fmt0(B.rentOut)} − own flat ${fmt0(B.rentIn)} after tax)`:''}.${pieOn?' Tap a slice to add to it.':' Both bars on one scale.'} <u data-top style="cursor:pointer">${pieOn?'Show bars':'Show pie'}</u></span>`;
   el.querySelectorAll('.cbar i').forEach(i=>{if(i.scrollWidth>i.clientWidth)i.classList.add('tight');if(i.scrollWidth>i.clientWidth)i.classList.add('tiny');});
 };
+q('#ctx').addEventListener('click',ev=>{
+  if(ev.target.closest('[data-top]')){UI.top=UI.top==='bars'?'pie':'bars';saveUI();renderCtx();return;}
+  const s=ev.target.closest('[data-pie]');if(s)pieTap(s.dataset.pie);});
+q('#ctx').addEventListener('keydown',ev=>{const s=ev.target.closest('path[data-pie]');if(s&&(ev.key==='Enter'||ev.key===' ')){ev.preventDefault();pieTap(s.dataset.pie);}});
+let qd={L:'d',cat:null,neg:false};
+function pieTap(k){
+  if(k==='fixed')return setView('fixed');
+  if(k==='saved')return setView('plan');
+  qd={L:k==='sp'?'b':'d',cat:k.startsWith('c:')?k.slice(2):null,neg:false};
+  const isD=qd.L==='d',c=qd.cat&&CAT[qd.cat];
+  q('#qT').textContent=isD?(c?'Add to '+c.n:'Add everyday spending'):'Add a special';
+  q('#qH').textContent=isD?(c?'':'Pick a category.'):'One-off costs: travel, tickets, big buys.';
+  q('#qC').innerHTML=isD?CATS.map(x=>`<button type="button" data-qc="${x.id}" style="--cc:${x.c}" class="${x.id===qd.cat?'on':''}">${x.n}</button>`).join(''):'';
+  q('#qN').placeholder=isD?'Note (optional)':'What was it?';
+  q('#qA').value='';q('#qN').value='';q('#qD').value=viewM===curM()?today():(viewM+'-01'<today()?viewM+'-'+String(daysIn(viewM)).padStart(2,'0'):today());q('#qD').max=today();
+  q('#qRef').setAttribute('aria-pressed','false');q('#qRef').classList.remove('pri');
+  q('#qdlg').showModal();setTimeout(()=>q('#qA').focus(),30);
+}
+q('#qC').addEventListener('click',ev=>{const b=ev.target.closest('[data-qc]');if(!b)return;qd.cat=b.dataset.qc;q('#qC').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));q('#qT').textContent='Add to '+CAT[qd.cat].n;q('#qH').textContent='';});
+q('#qRef').onclick=()=>{qd.neg=!qd.neg;q('#qRef').setAttribute('aria-pressed',qd.neg);q('#qRef').classList.toggle('pri',qd.neg);};
+q('#qX').onclick=()=>q('#qdlg').close();
+function qSave(){
+  const a=parseFloat(q('#qA').value),n=q('#qN').value.trim();
+  if(!isFinite(a)||a<=0){q('#qA').focus();return toast('Enter an amount',false);}
+  if(qd.L==='d'&&!qd.cat)return toast('Pick a category',false);
+  if(qd.L==='b'&&!n){q('#qN').focus();return toast('Say what the special was',false);}
+  const d=q('#qD').value&&q('#qD').value<=today()?q('#qD').value:today();
+  const e={id:newId(),date:d,amt:r2(qd.neg?-a:a),note:n};if(qd.L==='d')e.cat=qd.cat;
+  const ok=mutate([{op:'put',L:qd.L,e}]);lastAdd={L:qd.L,id:e.id};flashId=e.id;viewM=d.slice(0,7);
+  q('#qdlg').close();render();toast(ok?`Added ${fmt(e.amt)} ${qd.L==='d'?'to '+CAT[qd.cat].n:'as a special'}`:`Added ${fmt(e.amt)}, but NOT saved to storage`,true);
+}
+q('#qS').onclick=qSave;
+['#qA','#qN'].forEach(s=>q(s).addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();qSave();}}));
 window.renderMix=function(d){
   const el=q('#mixCap');if(!el)return;const t={es:0,da:0,lu:0};for(const e of d)t[bucketOf(e,'d')]+=e.amt;const T=t.es+t.da+t.lu;
   el.innerHTML=T>0?`Mix this month: ${['es','da','lu'].map(b=>`<span style="color:${BK[b].c};font-weight:600">${BK[b].n}</span> ${Math.round(t[b]/T*100)}%`).join(' · ')}`:'';
