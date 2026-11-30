@@ -1,6 +1,6 @@
 /* Budget Ledger service worker: cache-first app shell, so the app opens instantly and works offline.
    Bump VERSION on every release; the old cache is dropped on activate. Your data lives in localStorage, not here. */
-const VERSION='ledger-v3';
+const VERSION='ledger-v4';
 const SHELL=['./','index.html','manifest.webmanifest','fonts/fonts.css',  "fonts/4efd1a5a63.woff2",  "fonts/6441e9c6d5.woff2",  "fonts/da9f89d3c4.woff2",  "fonts/f631476b55.woff2",'icons/icon-180.png','icons/icon-192.png','icons/icon-512.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(VERSION).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==VERSION).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});

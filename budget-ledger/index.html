@@ -568,6 +568,7 @@ main{padding-bottom:calc(var(--dockh,0px) + 24px)}
     <div hidden>
     <h3>Monthly targets</h3>
     <div class="fld"><span>Daily spending budget</span><input id="tD" type="number" inputmode="decimal" min="0" step="1"></div>
+    <div class="fld"><span>Everyday rollover (%)<small style="display:block;color:var(--mut);font-size:12px">Share of a month's leftover or overspend carried into the next month, from Dec 2026. 0 = off.</small></span><input id="tRoll" type="number" inputmode="decimal" min="0" max="100" step="10"></div>
     <div class="fld"><span>Specials target (year total ÷ 12)</span><input id="tB" type="number" inputmode="decimal" min="0" step="1"></div>
     <h3>Budget buckets (monthly)</h3>
     <div class="fld"><span>Income (take-home)</span><input data-t="inc" type="number" inputmode="decimal" step="1"></div>
@@ -717,7 +718,7 @@ function applyOp(st,o){
 const applyOps=(st,ops)=>ops.reduce(applyOp,st);
 const CAN_SYNC=typeof window.claude!=='undefined';          // false when self-hosted / opened as a file
 let PENDING=CAN_SYNC?lsGet(PKEY,[]):[];
-function mutate(ops){
+function mutate(ops){BC.clear();
   S=applyOps(S,ops);
   if(CAN_SYNC){const r=ops.findLastIndex?ops.findLastIndex(o=>o.op==='replace'):-1;PENDING=r>=0?ops.slice(r):PENDING.concat(ops);lsSet(PKEY,PENDING);}
   const ok=saveLocal(); flush(); return ok||SYNC==='on';
@@ -739,7 +740,14 @@ window.evAuto=function(){
 const evBasis=()=>{const a=window.evAuto();if(!a)return '';const ms=a.months.map(x=>x[0]),n=ms.length,f=m=>mName(m,{month:'short'});
   return `Everyday budget = average of ${n===1?'':'the last '+n+' '}fully tracked month${n>1?'s':''} (${n>1?f(ms[0])+'–'+f(ms[n-1]):f(ms[0])}): ${fmt0(a.avg)}. `;};
 const planB=y=>window.planBudget?window.planBudget(y?+String(y).slice(0,4):undefined):null;
-const budgetFor=m=>Math.max(0,(planB(m)?planB(m).daily:(+S.t.d||0))-trM(m));
+/* Everyday rollover: from ROLL_FROM on, each month's Everyday budget gets the previous month's leftover (or overspend, negative)
+   times the rollover share (Settings, default 100%). Months before ROLL_FROM, and future months, carry nothing. */
+const ROLL_FROM='2026-12', BC=new Map();
+const rollPct=()=>{const v=S.t.roll;return v==null||v===''||!isFinite(+v)?100:Math.max(0,Math.min(100,+v));};
+const baseFor=m=>Math.max(0,(planB(m)?planB(m).daily:(+S.t.d||0))-trM(m));
+function carryFor(m){if(m<ROLL_FROM||m>curM()||!rollPct())return 0;const p=addM(m,-1);return r2(rollPct()/100*(budgetFor(p)-sum(inM('d',p))));}
+function budgetFor(m){if(BC.has(m))return BC.get(m);const v=Math.max(0,baseFor(m)+carryFor(m));BC.set(m,v);return v;}
+const carryTxt=m=>{const c=carryFor(m);return c?`${c<0?'−':'+'}${fmt0(Math.abs(c))} carried from ${mName(addM(m,-1),{month:'short'})}`:'';};
 
 /* ---------- one-time migration to budget buckets ---------- */
 function migrate(){
@@ -1046,7 +1054,7 @@ function renderHistory(){
 /* ---------- settings ---------- */
 function renderSettings(){
   if(window.renderBudRO)renderBudRO();
-  $('#tD').value=S.t.d; $('#tB').value=S.t.b;
+  $('#tD').value=S.t.d; $('#tB').value=S.t.b; $('#tRoll').value=rollPct();
   document.querySelectorAll('[data-t]').forEach(i=>{i.value=S.t[i.dataset.t]??0;});
   $('#mapF').innerHTML=CATS.map(c=>`<div class="fld"><span style="display:flex;align-items:center;gap:7px"><span class="dot" style="background:${c.c}"></span>${c.n}</span><select data-map="${c.id}" style="height:38px;border:1px solid var(--line);border-radius:9px;background:var(--surf);padding:0 8px">${['es','da','lu'].map(b=>`<option value="${b}" ${catBk(c.id)===b?'selected':''}>${BK[b].n}</option>`).join('')}</select></div>`).join('');
   let kb=0;try{kb=(localStorage.getItem(KEY)||'').length/1024;}catch(e){}
@@ -1054,7 +1062,7 @@ function renderSettings(){
   const sy={on:'Synced to your Claude account (private to you), so it survives Safari clearing storage and works across devices.',connecting:'Connecting to your Claude account…',error:`Account sync failed (${syncErr}); changes are queued and retried on reload.`,off:CAN_SYNC?'Account sync unavailable in this view; saving on this device only.':'Self-hosted copy: saving on this device only.'}[SYNC];
   $('#stat').textContent=`${S.x.d.length} daily entries and ${S.x.b.length} specials. ${sy} ${loc}${PENDING.length?` ${PENDING.length} change(s) waiting to sync.`:''}`;
 }
-function render(){ if(view==='month')renderMonth(); else if(view==='specials')renderSpecials(); else if(view==='history')renderHistory(); else if(view==='plan')renderPlan(); else if(view==='fixed')renderFixed(); else if(view==='earn')renderEarn(); else renderSettings(); }
+function render(){ BC.clear(); if(view==='month')renderMonth(); else if(view==='specials')renderSpecials(); else if(view==='history')renderHistory(); else if(view==='plan')renderPlan(); else if(view==='fixed')renderFixed(); else if(view==='earn')renderEarn(); else renderSettings(); }
 
 /* ---------- entry dock ---------- */
 function buildPad(){
@@ -1214,6 +1222,7 @@ $('#xA').addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault(
 $('#tD').onchange=ev=>{const v=+ev.target.value;if(v>=0){mutate([{op:'t',t:{d:v}}]);toast('Daily budget saved',false);}};
 document.querySelectorAll('[data-t]').forEach(i=>i.onchange=ev=>{const v=+ev.target.value;if(isFinite(v)){mutate([{op:'t',t:{[i.dataset.t]:v}}]);toast('Saved',false);}});
 $('#mapF').addEventListener('change',ev=>{const s=ev.target.closest('[data-map]');if(!s)return;mutate([{op:'t',t:{map:Object.assign({},S.t.map,{[s.dataset.map]:s.value})}}]);buildPad();toast(`${CAT[s.dataset.map].n} now counts as ${BK[s.value].n}`,false);});
+$('#tRoll').onchange=ev=>{const v=+ev.target.value;if(isFinite(v)&&v>=0&&v<=100){mutate([{op:'t',t:{roll:v}}]);render();toast(v?`Rollover set to ${v}%`:'Rollover off',false);}else{ev.target.value=rollPct();toast('Enter 0 to 100',false);}};
 $('#tB').onchange=ev=>{const v=+ev.target.value;if(v>=0){mutate([{op:'t',t:{b:v}}]);toast('Specials target saved',false);}};
 $('#exp').onclick=async()=>{
   const j=JSON.stringify(S); $('#io').value=j;
@@ -1614,12 +1623,12 @@ renderCtx=function(){
       return `<g data-pie="${s.k}" tabindex="0" role="button" aria-label="${s.n} ${amt}${s.of?' '+s.of:''}${s.k==='ev'||s.k==='sp'?': add':''}"><title>${s.n} ${amt}</title><path d="${d}" fill="${s.c}"></path>${lab}</g>`;}).join('');
     const lft=plan.ev-act.ev;
     pieH=`<div class="pie"><svg viewBox="0 0 200 200" role="group" aria-label="This month's budget. Tap a slice to add to it.">${paths}
-      <text class="ct${lft<0?' cw':''}" x="100" y="100">${fmt0(Math.abs(lft))}</text><text class="cs" x="100" y="118">${lft<0?'Everyday over':'Everyday left'}</text><text class="cs" x="100" y="132">of ${fmt0(plan.ev)}</text></svg></div>`;
+      <text class="ct${lft<0?' cw':''}" x="100" y="100">${fmt0(Math.abs(lft))}</text><text class="cs" x="100" y="118">${lft<0?'Everyday over':'Everyday left'}</text><text class="cs" x="100" y="132">of ${fmt0(plan.ev)}</text>${carryFor(viewM)?`<text class="cs${carryFor(viewM)<0?' cw':''}" x="100" y="143" style="font-size:8px">${carryFor(viewM)<0?'−':'+'}${fmt0(Math.abs(carryFor(viewM)))} from ${mName(addM(viewM,-1),{month:'short'})}</text>`:''}</svg></div>`;
   }
   el.innerHTML=`<button class="inrow" id="toEarn"><span>In <b class="num">${fmt0(B.inc)}</b>${pg>0?` + growth <b class="num">${fmt0(pg)}</b>`:''}<small>${B.yr} tax${B.pf?' · incl. portfolio draw':''}${fin}</small></span><span class="go">Earn ›</span></button>
    ${pieOn?pieH:`<div class="srow"><span class="sl"><b>Spent</b><span><b class="num">${fmt0(spent)}</b> · ${pct(spent)}%</span></span>${bar(sp)}</div>
    <div class="srow"><span class="sl"><b>Saved</b><span><b class="num">${fmt0(saved)}</b> · ${pct(saved)}%</span></span>${saved>0?bar(sv):''}</div>`}
-   <span class="ccap" style="display:block">${short}${evTxt}${spTxt}${evBasis()}${pieOn?'':`Everyday: green = groceries & health ${fmt0(act.gr)}, pink = lifestyle ${fmt0(act.ls)}. Shaded end of Fixed = ${fmt0(luxFx)} luxuries${B.move&&B.housing>0?` + ${fmt0(B.housing)} rent premium (rent ${fmt0(B.rentOut)} − own flat ${fmt0(B.rentIn)} after tax)`:''}.`}${pieOn?'Tap Everyday or Specials to add to it.':' Both bars on one scale.'} <u data-top style="cursor:pointer">${pieOn?'Show bars':'Show pie'}</u></span>`;
+   <span class="ccap" style="display:block">${short}${evTxt}${spTxt}${evBasis()}${carryFor(viewM)?`This month: <b class="num${carryFor(viewM)<0?' w':''}">${carryTxt(viewM)}</b> (${rollPct()}% rollover), so Everyday is <b class="num">${fmt0(plan.ev)}</b>. `:''}${pieOn?'':`Everyday: green = groceries & health ${fmt0(act.gr)}, pink = lifestyle ${fmt0(act.ls)}. Shaded end of Fixed = ${fmt0(luxFx)} luxuries${B.move&&B.housing>0?` + ${fmt0(B.housing)} rent premium (rent ${fmt0(B.rentOut)} − own flat ${fmt0(B.rentIn)} after tax)`:''}.`}${pieOn?'Tap Everyday or Specials to add to it.':' Both bars on one scale.'} <u data-top style="cursor:pointer">${pieOn?'Show bars':'Show pie'}</u></span>`;
   el.querySelectorAll('.cbar i').forEach(i=>{if(i.scrollWidth>i.clientWidth)i.classList.add('tight');if(i.scrollWidth>i.clientWidth)i.classList.add('tiny');});
 };
 q('#ctx').addEventListener('click',ev=>{
