@@ -425,6 +425,7 @@ main{padding-bottom:calc(var(--dockh,0px) + 24px)}
 #qdlg .qcats{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 #qdlg .qcats button{padding:6px 10px;border-radius:999px;background:var(--key);font-size:13px;font-weight:600;border:2px solid transparent}
 #qdlg .qcats button.on{border-color:var(--cc);background:color-mix(in srgb,var(--cc) 16%,var(--key))}
+.ver{align-self:center;font-size:10.5px;opacity:.55;white-space:nowrap;margin-left:6px;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
@@ -435,7 +436,7 @@ main{padding-bottom:calc(var(--dockh,0px) + 24px)}
     <button data-view="fixed">Fixed</button>
     <button data-view="plan">Plan</button>
     <button data-view="settings" class="gear" aria-label="Settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></button>
-    <span class="syncb" id="syncb"></span>
+    <span class="syncb" id="syncb"></span><span class="ver" id="ver" title="App version">v2026-11-30.1</span>
   </nav>
 </div></header>
 
@@ -1785,6 +1786,15 @@ function drawYears(){
 {const rp=window.renderPlan;window.renderPlan=function(){rp.apply(this,arguments);drawYears();};}
 if(!CAN_SYNC&&!FIN){const t=document.getElementById('tabEarn');if(t)t.hidden=true;}
 </script>
-<script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));</script>
+<script>
+if('serviceWorker' in navigator)addEventListener('load',()=>{
+  const had=!!navigator.serviceWorker.controller;let done=false;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had&&!done){done=true;location.reload();}});
+  navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{
+    r.update().catch(()=>{});
+    document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')r.update().catch(()=>{});});
+  }).catch(()=>{});
+});
+</script>
 </body>
 </html>
